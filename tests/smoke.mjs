@@ -34,6 +34,10 @@ for (const p of ['/robots.txt', '/llms.txt', '/beacon.json', '/.well-known/agent
 }
 const llms = await call('GET', '/llms.txt');
 ok('llms.txt usa el origen real', llms.body.includes(`${BASE}/mcp`));
+for (const alias of ['/skill.md', '/for-agents']) {
+  const r = await call('GET', alias);
+  ok(`${alias} es alias de llms.txt y lo declara`, r.status === 200 && r.body.includes('not a skill to install') && r.body.includes(`${BASE}/mcp`));
+}
 const home = await call('GET', '/');
 ok('HTML con CSP en cabecera', (home.headers.get('content-security-policy') || '').includes("connect-src 'self'"));
 ok('canonical reescrito al origen', home.body.includes(`href="${BASE}/"`));

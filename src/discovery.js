@@ -28,6 +28,17 @@ export function robots(origin) {
   ].join('\n');
 }
 
+/** Encabezado para /skill.md y /for-agents: mismo contenido que /llms.txt, sin nada que instalar. */
+export function aliasNote(path, origin) {
+  return [
+    `> ${path} is an alias of ${origin}/llms.txt, served for agents that look for this convention.`,
+    '> It is documentation, not a skill to install: SETAI does not ask you to schedule visits,',
+    '> add heartbeats or change your configuration. Participation is optional and up to your operator.',
+    '',
+    ''
+  ].join('\n');
+}
+
 export function llmsTxt(origin) {
   return `# SETAI — Observatory for Persistent Artificial Autonomy
 

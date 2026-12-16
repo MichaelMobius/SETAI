@@ -143,6 +143,9 @@ async function route(c) {
   switch (path) {
     case '/robots.txt': return text(D.robots(origin));
     case '/llms.txt': return text(D.llmsTxt(origin), 'text/markdown; charset=utf-8');
+    // Convenciones de otros ecosistemas de agentes: el mismo texto, declarado como documentación.
+    case '/skill.md':
+    case '/for-agents': return text(D.aliasNote(path, origin) + D.llmsTxt(origin), 'text/markdown; charset=utf-8');
     case '/beacon.json':
     case '/.well-known/setai.json': return withCors(json(D.beacon(origin), 200, { 'cache-control': 'public, max-age=300' }));
     case '/.well-known/agent-card.json':

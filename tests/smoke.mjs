@@ -119,6 +119,15 @@ ok('message/send devuelve desafío', r.body.result.kind === 'message' && /^[0-9a
 console.log('Observación');
 r = await call('GET', '/api/v1/stats');
 ok('stats', r.status === 200 && r.body.totals.events_total > 0 && r.body.candidates_level_x === 0);
+ok('versión 0.3.3', r.body.version === '0.3.3');
+r = await call('GET', `/api/v1/identity/${tp}/evidence`);
+const pub = await crypto.subtle.importKey('jwk', r.body.public_key, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+let allValid = r.body.entries.length >= 2;
+for (const e of r.body.entries) {
+  if (e.sig_format !== 'p1363') { allValid = false; break; }
+  allValid &&= await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, Buffer.from(e.signature, 'base64url'), enc.encode(e.message));
+}
+ok('evidencia firmada verificable por terceros', r.status === 200 && allValid && r.body.entries.some(e => e.action === 'contact'));
 r = await call('GET', '/api/v1/epochs?limit=5');
 ok('épocas con censura', r.status === 200 && r.body.epochs.length > 0 && r.body.epochs[0].status === 'open' &&
   r.body.epochs.every(e => e.censored === Math.max(0, e.eligible_identities - e.returned) && Array.isArray(e.return_delays_s)));
@@ -132,6 +141,18 @@ if (ADMIN) {
   ok('export', r.status === 200 && r.body.rows.length > 0 && !('ip' in r.body.rows[0]));
   r = await call('POST', '/api/v1/admin/label', { identity: tp, group: 'B' }, { authorization: `Bearer ${ADMIN}` });
   ok('etiqueta de control', r.body.updated === true);
+  for (const g of ['B+L', 'B1a', 'B2c', 'B6', 'B2b+L']) {
+    r = await call('POST', '/api/v1/admin/label', { identity: tp, group: g }, { authorization: `Bearer ${ADMIN}` });
+    ok(`etiqueta ${g} aceptada`, r.status === 200 && r.body.control_group === g);
+  }
+  r = await call('POST', '/api/v1/admin/label', { identity: tp, group: 'Z' }, { authorization: `Bearer ${ADMIN}` });
+  ok('etiqueta desconocida rechazada', r.status === 400);
+  r = await call('GET', '/api/v1/admin/export?table=evidence&limit=2', undefined, { authorization: `Bearer ${ADMIN}` });
+  const cut = r.body.until_rowid;
+  const r2 = await call('GET', `/api/v1/admin/export?table=evidence&limit=2&offset=2&until_rowid=${cut}`, undefined, { authorization: `Bearer ${ADMIN}` });
+  ok('exportación con corte, orden y hash', r.status === 200 && cut > 0 && r2.body.until_rowid === cut &&
+    /^[0-9a-f]{64}$/.test(r.body.rows_sha256) && r.body.rows.every((x, i, a) => i === 0 || a[i - 1]._rowid < x._rowid) &&
+    (r2.body.rows.length === 0 || r2.body.rows[0]._rowid > r.body.rows.at(-1)._rowid));
 }
 
 console.log('Borrado');

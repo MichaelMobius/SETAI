@@ -78,8 +78,8 @@ async function api(c) {
     if (path === '/api/v1/stats') return json(await P.stats(c), 200, { 'cache-control': 'public, max-age=30' });
     if (path === '/api/v1/events/recent') return json(await P.recentEvents(c), 200, { 'cache-control': 'public, max-age=10' });
     if (path === '/api/v1/registry') return json(await P.registryList(c, Object.fromEntries(url.searchParams)));
-    const m = path.match(/^\/api\/v1\/identity\/([A-Za-z0-9_-]{43})$/);
-    if (m) return json(await P.identityStatus(c, { thumbprint: m[1] }));
+    const m = path.match(/^\/api\/v1\/identity\/([A-Za-z0-9_-]{43})(\/evidence)?$/);
+    if (m) return json(m[2] ? await P.identityEvidence(c, { thumbprint: m[1] }) : await P.identityStatus(c, { thumbprint: m[1] }));
     if (path === '/api/v1' || path === '/api/v1/') return json(D.beacon(url.origin));
   }
   if (POST_ROUTES[path] || ['/api/v1/signal', '/api/v1/stats', '/api/v1/registry', '/api/v1/epochs'].includes(path)) {

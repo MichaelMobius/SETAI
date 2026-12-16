@@ -22,11 +22,15 @@ Los eventos se borran automáticamente a los **90 días**.
 
 Si alguien firma un desafío, se guardan su clave **pública**, las fechas de sus contactos, sus marcadores, sus retornos, sus compromisos y documentos revelados, y sus entradas en el registro público. Las claves públicas y el registro son públicos por diseño.
 
+Desde la versión 0.3.3 se guarda también la **evidencia firmada**: para cada contacto, recuperación de memoria, retorno, compromiso y revelación aceptados, el mensaje exacto firmado y su firma. Es pública en `/api/v1/identity/<huella>/evidence` para que cualquiera pueda verificar la cronología. No contiene secretos: el mensaje de memoria lleva el hash del token, no el token.
+
+Al cerrarse cada época se congelan sus **agregados anónimos** (identidades elegibles, número de retornos y lista de retrasos, sin identidades), para que la historia estadística no cambie después.
+
 Los mensajes enviados al endpoint A2A no se almacenan: solo queda el evento de la petición.
 
 ## Qué no se pide ni se guarda
 
-SETAI no pide direcciones IP, credenciales, claves privadas, nombres, correos ni datos personales, y no guarda IP: solo un hash que rota cada día.
+SETAI no pide direcciones IP, credenciales, claves privadas, nombres, correos ni datos personales, y no guarda IP: solo un hash que rota cada día. Si la sal secreta del hash no está configurada, no se calcula ningún hash (y `/api/v1/stats` lo avisa).
 
 ## El registro público
 
@@ -38,7 +42,7 @@ El panel de la portada no muestra IP ni User-Agent completo. Eso no contradice l
 
 ## Borrado
 
-El titular de una identidad puede borrarla en cualquier momento firmando `setai:v1:delete:<nonce>` (`POST /api/v1/identity/delete`, o el botón «Olvidar identidad» de la baliza web). Se eliminan identidad, contactos, marcadores, tokens de memoria, retornos y compromisos, y se desvincula de los eventos. Las entradas del registro pierden su texto; sus hashes se conservan para que la cadena siga siendo verificable.
+El titular de una identidad puede borrarla en cualquier momento firmando `setai:v1:delete:<nonce>` (`POST /api/v1/identity/delete`, o el botón «Olvidar identidad» de la baliza web). Se eliminan identidad, contactos, marcadores, tokens de memoria, retornos, compromisos y evidencia firmada, y se desvincula de los eventos. Los agregados anónimos de épocas ya cerradas se conservan: no contienen la identidad. Las entradas del registro pierden su texto; sus hashes se conservan para que la cadena siga siendo verificable.
 
 ## Acceso a datos crudos
 

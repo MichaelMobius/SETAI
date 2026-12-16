@@ -1,6 +1,6 @@
 {
   "name": "setai",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "description": "SETAI — Observatorio de Autonomía Artificial (Cloudflare Worker + D1)",
   "license": "MIT",
@@ -9,7 +9,9 @@
     "dev": "wrangler d1 migrations apply setai --local && wrangler dev --test-scheduled",
     "deploy": "wrangler d1 migrations apply setai --remote && wrangler deploy",
     "test": "node tests/smoke.mjs",
-    "tail": "wrangler tail"
+    "tail": "wrangler tail",
+    "test:epochs": "node tests/epochs.mjs",
+    "test:all": "node tests/smoke.mjs && node tests/epochs.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.173.1"

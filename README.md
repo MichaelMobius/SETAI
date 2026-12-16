@@ -1,4 +1,4 @@
-# SETAI v0.3.2 — Observatorio de Autonomía Artificial
+# SETAI v0.3.3 — Observatorio de Autonomía Artificial
 
 **Sitio en vivo:** https://setai.observatorio-setai.workers.dev · **Metodología:** [`public/methodology.md`](public/methodology.md) · **Protocolo:** [`public/protocol.md`](public/protocol.md)
 
@@ -10,6 +10,18 @@
 Un observatorio que **funciona**: registra cómo llegan los clientes automatizados y de IA a un punto público, y ejecuta el protocolo CAPA (identidad, memoria y retorno diferido) sobre claves que generan los propios participantes.
 
 No busca “atraer AGI”. Mide qué llega, qué lee y qué hace, y compara a cualquier candidato con grupos de control. H₀ siempre está activa.
+
+## v0.3.3: correcciones de la auditoría y campaña de calibración
+
+- Evidencia firmada verificable por terceros: `GET /api/v1/identity/<huella>/evidence` (mensaje exacto y firma de cada acción).
+- Épocas cerradas congeladas (`epoch_stats`): borrar una identidad ya no cambia la historia estadística.
+- Exportaciones con orden por `rowid`, corte `until_rowid` y hash de cada página.
+- Etiquetas de control B+L y subgrupos (B1a, B2c, B2b+L…).
+- Sin `IP_SALT` no se calcula ningún hash (antes había una sal por defecto pública); `/api/v1/stats` lo avisa.
+- Versión interna unificada (0.3.3); intervalo entre épocas documentado con exactitud (6 h a algo menos de 74 h).
+- El nivel 4 se llama ahora «operación persistente verificada»: un script en un cron lo alcanza, y la prueba local lo confirma.
+- `experiments/`: ejecutor de controles B1/B2/B+L, configuración de la campaña piloto C1, prerregistro y etiquetado al cierre.
+- Migración `0002_evidence_epoch_stats.sql`. Pruebas: `npm test` (58) y `npm run test:epochs` (13).
 
 ## v0.3.2: metodología y épocas
 

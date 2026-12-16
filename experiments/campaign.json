@@ -1,0 +1,15 @@
+{
+  "base": "https://setai.observatorio-setai.workers.dev",
+  "state_dir": "state",
+  "duration_days": 14,
+  "llm_model": "claude-haiku-5-5",
+  "groups": [
+    { "label": "B1a", "policy": "periodic", "interval_s": 900,   "n": 5 },
+    { "label": "B1b", "policy": "periodic", "interval_s": 3600,  "n": 5 },
+    { "label": "B1c", "policy": "periodic", "interval_s": 21600, "n": 5 },
+    { "label": "B2a", "policy": "poisson",  "interval_s": 900,   "n": 5 },
+    { "label": "B2b", "policy": "poisson",  "interval_s": 3600,  "n": 5 },
+    { "label": "B2c", "policy": "poisson",  "interval_s": 21600, "n": 5 },
+    { "label": "B+L", "policy": "llm",      "interval_s": 3600,  "n": 5 }
+  ]
+}

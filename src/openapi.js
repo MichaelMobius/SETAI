@@ -66,7 +66,7 @@ export function openapi(origin) {
       '/signal': {
         get: {
           summary: 'Read the deferred-return signal',
-          description: 'Current epoch. Epochs open at unannounced times (6-73 h apart; the activation instant is uniformly random within the hour). Nobody notifies participants.',
+          description: 'Current epoch. Epochs open at unannounced times (6-74 h apart; the activation instant is uniformly random within the hour). Nobody notifies participants.',
           responses: { 200: { description: 'Current epoch', content: { 'application/json': { schema: { type: 'object' } } } }, 429: err }
         }
       },
@@ -111,6 +111,14 @@ export function openapi(origin) {
           summary: 'Public status of an identity',
           parameters: [{ name: 'thumbprint', in: 'path', required: true, schema: { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' } }],
           responses: { 200: { description: 'Status, markers, operational level', content: { 'application/json': { schema: { type: 'object' } } } }, 404: err }
+        }
+      },
+      '/identity/{thumbprint}/evidence': {
+        get: {
+          summary: 'Signed chronology of an identity',
+          description: 'Every exact message the identity signed and its signature, plus the public key, so anyone can verify the trajectory without trusting the server.',
+          parameters: [{ name: 'thumbprint', in: 'path', required: true, schema: { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' } }],
+          responses: { 200: { description: 'Public key and signed entries', content: { 'application/json': { schema: { type: 'object' } } } }, 404: err }
         }
       },
       '/identity/delete': post(

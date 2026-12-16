@@ -81,7 +81,10 @@ export function classifyRoute(pathname) {
 /** HMAC-SHA256(IP_SALT, fecha + ip) truncado. La fecha en la clave hace que el hash rote cada día UTC. */
 export async function ipHash(env, ip) {
   if (!ip) return null;
-  const secret = env.IP_SALT || 'dev-only-salt-change-me';
+  // Sin sal secreta no se calcula ningún hash: uno con clave conocida sería reversible por fuerza bruta.
+  // /api/v1/stats avisa del fallo de configuración.
+  if (!env.IP_SALT) return null;
+  const secret = env.IP_SALT;
   const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const day = new Date().toISOString().slice(0, 10);
   const mac = await crypto.subtle.sign('HMAC', key, enc.encode(`${day}|${ip}`));

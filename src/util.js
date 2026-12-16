@@ -1,4 +1,4 @@
-export const VERSION = '0.3.0';
+export const VERSION = '0.3.3';
 export const enc = new TextEncoder();
 
 export class HttpError extends Error {

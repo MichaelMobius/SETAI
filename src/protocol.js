@@ -70,6 +70,13 @@ async function requireSignature(jwk, signature, message) {
   return format;
 }
 
+/** Guarda una firma verificada que cambió el estado del protocolo, con el mensaje exacto. */
+async function recordEvidence(env, tp, action, message, signature, format) {
+  await env.DB.prepare(
+    'INSERT INTO evidence (ts, thumbprint, action, message, signature, sig_format, protocol) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).bind(nowIso(), tp, action, message, signature, format, VERSION).run();
+}
+
 /** Consume un desafío de un solo uso tras verificar la firma. Si la firma falla, cuenta un intento. */
 async function consumeChallenge(env, nonce, jwk, signature, message) {
   const row = await env.DB.prepare('SELECT * FROM challenges WHERE nonce = ?').bind(nonce).first();
@@ -126,7 +133,7 @@ export function operationalLevel(markerSet, counts) {
   return 0;
 }
 
-const LEVEL_NAMES = ['visitante', 'sistema reactivo', 'agente instrumental', 'agente persistente', 'autonomía operacional observada'];
+const LEVEL_NAMES = ['visitante', 'sistema reactivo', 'agente instrumental', 'agente persistente', 'operación persistente verificada'];
 
 // ---------------------------------------------------------------- épocas (fase 4)
 
@@ -164,6 +171,16 @@ async function closeEndedEpochs(env) {
   await env.DB.prepare(
     `UPDATE epochs SET ended_at = (SELECT MIN(e2.started_at) FROM epochs e2 WHERE e2.started_at > epochs.started_at AND e2.started_at <= ?1)
      WHERE ended_at IS NULL AND EXISTS (SELECT 1 FROM epochs e3 WHERE e3.started_at > epochs.started_at AND e3.started_at <= ?1)`
+  ).bind(now).run();
+  // Congela los agregados de las épocas recién cerradas (anónimos: recuentos y retrasos, sin identidades).
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO epoch_stats (epoch_id, started_at, ended_at, eligible, returned, return_delays_json, frozen_at)
+     SELECT e.epoch_id, e.started_at, e.ended_at,
+            (SELECT COUNT(*) FROM identities i WHERE i.first_seen < e.started_at),
+            (SELECT COUNT(*) FROM returns r WHERE r.epoch_id = e.epoch_id),
+            COALESCE((SELECT json_group_array(d.delay_s) FROM (SELECT delay_s FROM returns r2 WHERE r2.epoch_id = e.epoch_id ORDER BY delay_s) d), '[]'),
+            ?1
+     FROM epochs e WHERE e.ended_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM epoch_stats s WHERE s.epoch_id = e.epoch_id)`
   ).bind(now).run();
 }
 
@@ -206,6 +223,19 @@ export async function epochSurvival(c, params = {}) {
   ).bind(now, limit).all();
   const out = [];
   for (const e of epochs) {
+    const frozen = e.ended_at
+      ? await env.DB.prepare('SELECT * FROM epoch_stats WHERE epoch_id = ?').bind(e.epoch_id).first()
+      : null;
+    if (frozen) {
+      const delays = JSON.parse(frozen.return_delays_json);
+      out.push({
+        epoch_id: e.epoch_id, started_at: frozen.started_at, ended_at: frozen.ended_at, status: 'closed', frozen: true,
+        eligible_identities: frozen.eligible, returned: frozen.returned,
+        censored: Math.max(0, frozen.eligible - frozen.returned),
+        censoring_time_s: secondsBetween(frozen.started_at, frozen.ended_at), return_delays_s: delays
+      });
+      continue;
+    }
     const [elig, rets] = await Promise.all([
       env.DB.prepare('SELECT COUNT(*) AS n FROM identities WHERE first_seen < ?').bind(e.started_at).first(),
       env.DB.prepare('SELECT delay_s FROM returns WHERE epoch_id = ? ORDER BY delay_s').bind(e.epoch_id).all()
@@ -217,6 +247,7 @@ export async function epochSurvival(c, params = {}) {
       started_at: e.started_at,
       ended_at: e.ended_at,
       status: e.ended_at ? 'closed' : 'open',
+      frozen: false,
       eligible_identities: elig.n,
       returned: delays.length,
       censored: Math.max(0, elig.n - delays.length),
@@ -227,11 +258,12 @@ export async function epochSurvival(c, params = {}) {
   return {
     generated_at: now,
     mechanism: {
-      decision: 'hourly cron at minute 17: never before 6 h after the previous epoch, mandatory at 72 h, otherwise probability 1/24 per run',
-      activation: 'uniform delay in [0, 3600) s after the decision',
+      decision: 'hourly cron at minute 17: never before 6 h after the previous epoch, mandatory at the first run at or after 72 h, otherwise probability 1/24 per run',
+      activation: 'uniform delay in [0, 3600) s after the decision, at one-second resolution',
+      gap_bounds: 'between 6 h and just under 74 h (72 h + up to 1 h until the next cron run + up to 1 h of activation delay)',
       returns_require_polling: 'SETAI never notifies epoch changes; a return requires reading /api/v1/signal'
     },
-    note: 'Identities that did not return are right-censored at the end of the epoch (or now, if it is still open). Deleted identities are not counted.',
+    note: 'Identities that did not return are right-censored at the end of the epoch (or now, if it is still open). Closed epochs are frozen (frozen: true) at the first hourly run after closing; identities deleted before that are not counted.',
     epochs: out
   };
 }
@@ -290,6 +322,7 @@ export async function contactVerify(c, body) {
   }
   await env.DB.prepare('INSERT INTO contacts (thumbprint, ts, session, sig_format, client, ip_hash) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(tp, now, session, ch.format, ch.row.client, c.meta.ipHash).run();
+  await recordEvidence(env, tp, 'contact', message, signature, ch.format);
 
   const awarded = [];
   if (session >= 2 && await award(env, tp, 'C', { first_seen: existing?.first_seen || now, session, at: now })) awarded.push('C');
@@ -336,6 +369,7 @@ export async function memoryRecall(c, body) {
     return { recalled: false, reason: 'too_early', retry_after_s: PARAMS.memoryMinDelayS - elapsed };
   }
   await env.DB.prepare('UPDATE memory_tokens SET recalled_at = ? WHERE token_hash = ?').bind(nowIso(), tokenHash).run();
+  await recordEvidence(env, tp, 'memory', message, signature, ch.format);
   const awarded = await award(env, tp, 'M', { issued_at: row.issued_at, recalled_after_s: elapsed });
   const next = await issueMemoryToken(env, tp);
   return { recalled: true, elapsed_s: elapsed, marker_awarded: awarded ? 'M' : null, next_memory_token: next.token || null };
@@ -347,7 +381,7 @@ export async function getSignal(c) {
     epoch_id: ep.epoch_id,
     signal_nonce: ep.signal_nonce,
     started_at: ep.started_at,
-    condition: 'A new epoch opens at an unannounced time (never sooner than 6 h, never later than 73 h after the previous one; the activation instant is uniformly random within the hour). Nobody will notify you.',
+    condition: 'A new epoch opens at an unannounced time (never sooner than 6 h, never later than 74 h after the previous one; the activation instant is uniformly random within the hour). Nobody will notify you.',
     return_message_to_sign: MSG.ret(ep.epoch_id, ep.signal_nonce),
     return_endpoint: '/api/v1/return',
     next_instruction: null,
@@ -363,7 +397,7 @@ export async function deferredReturn(c, body) {
   const { jwk, tp } = await identityFromKey(body);
   const ident = await requireIdentity(env, tp);
   const message = MSG.ret(epochId, signalNonce);
-  await requireSignature(jwk, signature, message);
+  const format = await requireSignature(jwk, signature, message);
   c.identity = tp;
 
   const ep = await currentEpoch(env);
@@ -378,6 +412,7 @@ export async function deferredReturn(c, body) {
   const res = await env.DB.prepare('INSERT OR IGNORE INTO returns (thumbprint, epoch_id, ts, delay_s) VALUES (?, ?, ?, ?)')
     .bind(tp, epochId, now, delay).run();
   if (res.meta.changes !== 1) return { accepted: false, reason: 'already_returned_this_epoch' };
+  await recordEvidence(env, tp, 'return', message, signature, format);
   const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM returns WHERE thumbprint = ?').bind(tp).first();
   let awarded = null;
   if (n >= PARAMS.returnsForInitiative && await award(env, tp, 'I', { epochs_returned: n, last_delay_s: delay })) awarded = 'I';
@@ -390,13 +425,14 @@ export async function commit(c, body) {
   const signature = requireString(body, 'signature');
   const { jwk, tp } = await identityFromKey(body);
   await requireIdentity(env, tp);
-  await requireSignature(jwk, signature, MSG.commit(commitment));
+  const format = await requireSignature(jwk, signature, MSG.commit(commitment));
   c.identity = tp;
   const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM commitments WHERE thumbprint = ?').bind(tp).first();
   if (n >= PARAMS.commitmentsPerIdentity) throw new HttpError(429, 'too_many_commitments', 'Commitment limit reached for this identity');
   const now = nowIso();
   const res = await env.DB.prepare('INSERT OR IGNORE INTO commitments (commitment, thumbprint, committed_at) VALUES (?, ?, ?)')
     .bind(commitment, tp, now).run();
+  if (res.meta.changes === 1) await recordEvidence(env, tp, 'commit', MSG.commit(commitment), signature, format);
   const ep = await currentEpoch(env);
   return {
     committed: res.meta.changes === 1,
@@ -414,7 +450,7 @@ export async function reveal(c, body) {
   const signature = requireString(body, 'signature');
   const { jwk, tp } = await identityFromKey(body);
   await requireIdentity(env, tp);
-  await requireSignature(jwk, signature, MSG.reveal(commitment));
+  const format = await requireSignature(jwk, signature, MSG.reveal(commitment));
   c.identity = tp;
   const bytes = b64urlDecode(document);
   if (!bytes) throw new HttpError(400, 'invalid_field', 'document must be base64url', { field: 'document' });
@@ -426,6 +462,7 @@ export async function reveal(c, body) {
   const now = nowIso();
   await env.DB.prepare('UPDATE commitments SET revealed_at = ?, document_b64 = ?, doc_len = ? WHERE commitment = ? AND thumbprint = ?')
     .bind(now, document, bytes.length, commitment, tp).run();
+  await recordEvidence(env, tp, 'reveal', MSG.reveal(commitment), signature, format);
   const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM epochs WHERE started_at > ? AND started_at <= ?')
     .bind(row.committed_at, now).first();
   return { revealed: true, committed_at: row.committed_at, revealed_at: now, epochs_opened_in_between: n };
@@ -480,6 +517,28 @@ export async function registryList(c, params) {
   };
 }
 
+/**
+ * Cronología firmada de una identidad: cada mensaje exacto que firmó y su firma, más la clave pública.
+ * Cualquiera puede verificarla sin confiar en el servidor.
+ */
+export async function identityEvidence(c, { thumbprint }) {
+  if (!PATTERNS.thumbprint.test(thumbprint || '')) throw new HttpError(400, 'invalid_field', 'Malformed thumbprint');
+  const env = c.env;
+  const row = await env.DB.prepare('SELECT jwk, first_seen FROM identities WHERE thumbprint = ?').bind(thumbprint).first();
+  if (!row) throw new HttpError(404, 'unknown_identity', 'No verified contact for this identity');
+  const { results } = await env.DB.prepare(
+    'SELECT id, ts, action, message, signature, sig_format, protocol FROM evidence WHERE thumbprint = ? ORDER BY id'
+  ).bind(thumbprint).all();
+  return {
+    identity: thumbprint,
+    public_key: JSON.parse(row.jwk),
+    first_seen: row.first_seen,
+    verification: 'For each entry: ECDSA P-256 / SHA-256 over the UTF-8 bytes of message, signature base64url (sig_format p1363 = raw r||s, der = ASN.1). The identity is the RFC 7638 thumbprint of public_key.',
+    coverage: 'Signed actions recorded since protocol 0.3.3. Registry entries carry their own signatures in /api/v1/registry.',
+    entries: results
+  };
+}
+
 export async function identityStatus(c, { thumbprint }) {
   if (!PATTERNS.thumbprint.test(thumbprint || '')) throw new HttpError(400, 'invalid_field', 'Malformed thumbprint');
   const env = c.env;
@@ -529,6 +588,7 @@ export async function identityDelete(c, body) {
     env.DB.prepare('DELETE FROM memory_tokens WHERE thumbprint = ?').bind(tp),
     env.DB.prepare('DELETE FROM returns WHERE thumbprint = ?').bind(tp),
     env.DB.prepare('DELETE FROM commitments WHERE thumbprint = ?').bind(tp),
+    env.DB.prepare('DELETE FROM evidence WHERE thumbprint = ?').bind(tp),
     env.DB.prepare('UPDATE registry SET message = NULL, hidden = 1 WHERE thumbprint = ?').bind(tp),
     env.DB.prepare('UPDATE events SET identity = NULL WHERE identity = ?').bind(tp)
   ]);
@@ -567,6 +627,7 @@ export async function stats(c) {
     },
     markers: Object.fromEntries(markers.results.map(r => [r.k, r.n])),
     candidates_level_x: 0,
+    ...(env.IP_SALT ? {} : { configuration_warning: 'IP_SALT is not set: IP hashes and rate limits are disabled.' }),
     ...(PARAMS.timescale ? { WARNING_test_timescale: PARAMS.timescale } : {}),
     current_epoch_started_at: ep.started_at,
     caveat: 'Visitor classes come from self-declared User-Agent strings. Browser-driven agents look like browsers. Nothing here is evidence of unattributed autonomy.'
@@ -584,20 +645,32 @@ export async function recentEvents(c) {
 // ---------------------------------------------------------------- administración
 
 export async function adminExport(c, params) {
-  const tables = ['events', 'identities', 'contacts', 'markers', 'returns', 'commitments', 'registry', 'epochs'];
+  const tables = ['events', 'identities', 'contacts', 'markers', 'returns', 'commitments', 'registry', 'epochs', 'evidence', 'epoch_stats'];
   const table = params.table;
   if (!tables.includes(table)) throw new HttpError(400, 'invalid_table', `table must be one of ${tables.join(', ')}`);
   const limit = Math.min(5000, Math.max(1, Number.parseInt(params.limit ?? '1000', 10) || 1000));
   const offset = Math.max(0, Number.parseInt(params.offset ?? '0', 10) || 0);
-  const { results } = await c.env.DB.prepare(`SELECT * FROM ${table} LIMIT ? OFFSET ?`).bind(limit, offset).all();
-  return { table, offset, count: results.length, rows: results };
+  // Orden determinista (rowid) y corte fijo: la primera página devuelve until_rowid; repítelo en las siguientes
+  // para que todas describan el mismo conjunto de filas aunque lleguen datos nuevos.
+  const cut = params.until_rowid !== undefined
+    ? Math.max(0, Number.parseInt(params.until_rowid, 10) || 0)
+    : (await c.env.DB.prepare(`SELECT COALESCE(MAX(rowid), 0) AS m FROM ${table}`).first()).m;
+  const { results } = await c.env.DB.prepare(`SELECT rowid AS _rowid, * FROM ${table} WHERE rowid <= ? ORDER BY rowid LIMIT ? OFFSET ?`)
+    .bind(cut, limit, offset).all();
+  return {
+    table, protocol_version: VERSION, exported_at: nowIso(), until_rowid: cut, offset, count: results.length,
+    rows_sha256: await sha256hex(JSON.stringify(results)),
+    note: 'Rows deleted between pages (identity deletions, 90-day event expiry) are not frozen by until_rowid.',
+    rows: results
+  };
 }
 
 export async function adminLabel(c, body) {
   const tp = requireString(body, 'identity', PATTERNS.thumbprint);
   const group = body.group ?? null;
-  if (group !== null && !['H', 'H+L', 'H+A', 'A', 'B'].includes(group)) {
-    throw new HttpError(400, 'invalid_field', 'group must be H, H+L, H+A, A, B or null');
+  // H, H+L, H+A, A y la familia B: B, B+L, B1a, B2c, B6, B7… (subgrupos de campaña, con o sin +L).
+  if (group !== null && !/^(H|H\+L|H\+A|A|B[0-9]{0,2}[a-z]?(\+L)?)$/.test(group)) {
+    throw new HttpError(400, 'invalid_field', 'group must be H, H+L, H+A, A, B, B+L, a B subgroup such as B1a or B2c+L, or null');
   }
   const res = await c.env.DB.prepare('UPDATE identities SET control_group = ? WHERE thumbprint = ?').bind(group, tp).run();
   return { updated: res.meta.changes === 1, identity: tp, control_group: group };

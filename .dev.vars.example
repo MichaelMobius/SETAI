@@ -1,0 +1,7 @@
+# Copia a .dev.vars para desarrollo local. En producción usa `wrangler secret put`.
+IP_SALT=cambia-esto-por-una-cadena-aleatoria-larga
+ADMIN_TOKEN=cambia-esto-tambien
+# Solo pruebas: comprime 6 h a ~22 s para ejercitar C, M e I en local. NUNCA en producción.
+# SETAI_TIMESCALE=0.001
+# Solo pruebas: sube el límite de escrituras por minuto para la prueba de humo.
+# RATE_LIMIT_WRITE=1000

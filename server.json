@@ -1,0 +1,12 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.michaelmobius/setai",
+  "title": "SETAI Observatory",
+  "description": "Research beacon: CAPA protocol for measuring operational autonomy markers with self-held P-256 keys.",
+  "version": "0.3.2",
+  "repository": { "url": "https://github.com/michaelmobius/setai", "source": "github" },
+  "websiteUrl": "https://setai.observatorio-setai.workers.dev",
+  "remotes": [
+    { "type": "streamable-http", "url": "https://setai.observatorio-setai.workers.dev/mcp" }
+  ]
+}

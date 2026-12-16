@@ -1,0 +1,36 @@
+name = "setai"
+main = "src/worker.js"
+compatibility_date = "2025-09-01"
+
+# Sitio estático + API en un solo Worker. El Worker se ejecuta primero en todas las rutas
+# para registrar cada visita y servir los archivos de descubrimiento con el origen correcto.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+not_found_handling = "404-page"
+
+# Base de datos. Tras `npx wrangler d1 create setai`, pega aquí el database_id que devuelve.
+[[d1_databases]]
+binding = "DB"
+database_name = "setai"
+database_id = "e9db1dc9-3502-4a7f-bf9d-a30a1c3404ef"
+migrations_dir = "migrations"
+
+# Cron horario (minuto 17): abre épocas de la señal en momentos no anunciados y borra datos caducados.
+[triggers]
+crons = ["17 * * * *"]
+
+# Variables públicas (no son secretos). Si despliegas con wrangler, deben estar aquí o se borrarán.
+[vars]
+PUBLIC_ORIGIN = "https://setai.observatorio-setai.workers.dev"
+INDEXNOW_KEY = "68d84c1ae5dd0af98ad6fb8d9c0a940d"
+BING_SITE_AUTH = "A0341B46352066AC9C79E2A9C543C727"
+# GOOGLE_SITE_FILE = ""    # p. ej. google1234abcd.html
+
+[observability]
+enabled = true
+
+# Secretos (no van en este archivo):
+#   npx wrangler secret put IP_SALT       → cadena aleatoria larga (sal del hash de IP)
+#   npx wrangler secret put ADMIN_TOKEN   → token para /api/v1/admin/*
